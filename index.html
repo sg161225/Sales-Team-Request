@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Callback Request Desk</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#211e1b);--ink:light-dark(#141210,#eeeae4);--mute:light-dark(#5d5750,#a8a097);--rule:light-dark(#d3cec6,#3a3530);--brick:light-dark(#c8371e,#ef6a4f);--ok:light-dark(#2d6a3e,#7cc48f);--amb:light-dark(#8a5a00,#e3b04b);--hover:light-dark(#f4f2ee,#2a2622)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(22px,4vw,44px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4.4vw,44px);line-height:1.05;margin:0 0 8px}h2{font-size:21px;margin:0 0 12px}
+p{margin:0 0 10px;max-width:70ch}.mute{color:var(--mute)}.small{font-size:13px}
+.top{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-end;justify-content:space-between;border-bottom:2px solid var(--ink);padding-bottom:18px}
+.counts{display:flex;gap:22px;flex-wrap:wrap}.counts div{text-align:right}.counts b{display:block;font-size:30px;line-height:1}.hot b{color:var(--brick)}
+.grid{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:24px;margin-top:22px}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--rule);padding:20px}
+label{display:block;font-size:13px;font-weight:500;margin:10px 0 4px}
+input,select,textarea{width:100%;font:inherit;font-size:16px;padding:9px 10px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:2px;min-height:44px}
+textarea{min-height:84px;resize:vertical}:focus-visible{outline:3px solid var(--brick);outline-offset:2px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}
+button{font:inherit;font-weight:500;min-height:44px;padding:8px 16px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer;border-radius:2px}
+button.ghost{background:transparent;color:var(--ink)}button:disabled{opacity:.45;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.tools{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}.tools input,.tools select{width:auto;flex:1 1 160px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:700;border-bottom:2px solid var(--ink);padding:8px 8px 6px;white-space:nowrap}
+td{border-bottom:1px solid var(--rule);padding:9px 8px;vertical-align:top}
+tr.r{cursor:pointer}tr.r:hover td{background:var(--hover)}
+.id{font-weight:700;white-space:nowrap}
+.st{display:inline-block;font-size:13px;font-weight:700;padding:2px 8px;border:1.5px solid currentColor;border-radius:2px;white-space:nowrap}
+.s0{color:var(--brick)}.s1{color:var(--amb)}.s2{color:var(--ok)}
+.warn{color:var(--brick);font-size:13px}.empty{padding:28px 8px;text-align:center;color:var(--mute)}
+.msg{min-height:22px;font-size:14px;margin-top:8px}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+dialog{border:1px solid var(--ink);background:var(--panel);color:var(--ink);padding:0;width:min(680px,94vw);max-height:90vh}
+dialog::backdrop{background:rgb(0 0 0/.45)}
+.dh{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:18px 20px;border-bottom:2px solid var(--ink)}
+.db{padding:16px 20px;overflow:auto}
+.kv{display:grid;grid-template-columns:9.5em minmax(0,1fr);gap:4px 12px;font-size:14px;margin:0 0 14px}.kv dt{color:var(--mute)}.kv dd{margin:0;overflow-wrap:anywhere}
+.slip{border-top:2px dashed var(--rule);padding-top:10px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em}.stack td::before{content:attr(data-l);float:left;width:7.5em;margin-left:-8em;color:var(--mute)}.two,.kv{grid-template-columns:minmax(0,1fr)}}
+</style></head><body>
+
+<div class="band"><div class="wrap">
+  <div class="top">
+    <div><h1>Callback request desk</h1>
+      <p class="mute">Sales raise a callback against a subscription here. It goes straight into the Google Sheet, support update Status and remarks there after the call, and this list shows them within a minute.</p></div>
+    <div class="counts" id="counts"></div>
+  </div>
+
+  <div class="grid">
+    <form class="panel" id="f" autocomplete="off" novalidate>
+      <h2>Raise a callback</h2>
+      <label for="subId">Subscription ID *</label><input id="subId" required placeholder="Starts with 11, 12, 14, 21 or 61">
+      <div class="warn" id="subHint"></div>
+      <label for="cust">Customer / firm name *</label><input id="cust" required>
+      <div class="two">
+        <div><label for="cperson">Contact person *</label><input id="cperson" required></div>
+        <div><label for="phone">Phone *</label><input id="phone" required inputmode="numeric" maxlength="10" placeholder="10-digit mobile"><div class="warn" id="phHint"></div></div>
+      </div>
+      <div class="two">
+        <div><label for="when">Preferred callback</label><input id="when" type="datetime-local"></div>
+        <div><label for="prio">Priority</label><select id="prio"><option>Normal</option><option>High</option><option>Urgent</option></select></div>
+      </div>
+      <label for="issue">What the customer needs *</label><textarea id="issue" required></textarea>
+      <label for="me">Your name (raised by) *</label><input id="me" required>
+      <div class="hp" aria-hidden="true"><label for="website">Website</label><input id="website" tabindex="-1"></div>
+      <div class="row" style="margin-top:14px"><button type="submit" id="go">Raise request</button></div>
+      <div class="msg" id="fmsg" role="status"></div>
+    </form>
+
+    <section class="panel">
+      <h2>All requests</h2>
+      <div class="tools">
+        <input id="q" type="search" placeholder="Search subscription, customer, contact" aria-label="Search">
+        <select id="fs" aria-label="Filter by status"><option value="">All statuses</option><option>Open</option><option>WIP</option><option>Closed</option></select>
+      </div>
+      <div id="state" class="small mute" style="margin-bottom:6px">Loading requests...</div>
+      <table class="stack"><thead><tr><th>Subscription</th><th>Customer</th><th>Raised on</th><th>Status</th><th>Support remarks</th></tr></thead><tbody id="tb"></tbody></table>
+    </section>
+  </div>
+</div></div>
+
+<dialog id="dlg"><div class="dh"><div><div class="id" id="dId"></div><div class="small mute" id="dSub"></div></div><button class="ghost" id="dx">Close</button></div>
+<div class="db">
+  <dl class="kv" id="dkv"></dl>
+  <div class="slip"><h2 style="font-size:17px">Support</h2><dl class="kv" id="dsup"></dl></div>
+  <div id="dadmin" hidden style="border-top:2px solid var(--brick);margin-top:6px;padding-top:12px">
+    <h2 style="font-size:17px">Owner only</h2>
+    <p class="small mute">Deletes this request's row from the Google Sheet. It cannot be undone here (use the sheet's version history).</p>
+    <div class="row"><button id="ddel" class="ghost" style="border-color:var(--brick);color:var(--brick)">Delete request</button><button id="dno" class="ghost" hidden>Keep it</button></div>
+    <div class="msg" id="dmsg" role="status"></div>
+  </div>
+</div></dialog>
+
+<dialog id="adm"><div class="dh"><b>Owner key</b><button class="ghost" id="ax">Close</button></div>
+<div class="db"><p class="small">Paste the owner key shown when you ran <code>setup</code> in Apps Script. It is kept only in this browser and turns on the Delete button.</p>
+<input id="akey" type="password" aria-label="Owner key"><div class="row" style="margin-top:10px"><button id="asave">Save</button><button id="aclear" class="ghost">Forget key</button></div></div></dialog>
+
+<script>
+{
+/* ======= PASTE YOUR APPS SCRIPT WEB APP URL HERE ======= */
+const API='PASTE_WEB_APP_URL_HERE';
+/* ======================================================== */
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const STS=['Open','WIP','Closed'];
+const ls={get:k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}},set:(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}}};
+const clean=v=>String(v??'').replace(/[\t\r\n]+/g,' ').trim();
+const normSub=v=>clean(v).toUpperCase();
+const parseT=v=>{const m=String(v||'').match(/(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})/);return m?new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5]).getTime():0};
+const dur=ms=>{if(!(ms>=0))return '';const m=Math.round(ms/60000),d=Math.floor(m/1440),h=Math.floor(m%1440/60),mm=m%60;return d?`${d} d ${h} h`:h?`${h} h ${mm} m`:`${mm} m`};
+let rows=[],cur=null,adminKey=ls.get('cb-admin');
+
+/* ---------- API ---------- */
+async function api(body){
+  const r=body?await fetch(API,{method:'POST',body:JSON.stringify(body)}):await fetch(API+'?t='+Date.now());
+  if(!r.ok)throw new Error('The server answered '+r.status);
+  const j=await r.json();if(!j.ok)throw new Error(j.error||'Something went wrong');return j;
+}
+async function load(){
+  if(API.startsWith('PASTE')){$('state').textContent='Not set up yet: paste the Apps Script web app URL into this page.';return}
+  try{const j=await api();rows=j.rows||[];$('state').textContent='';render()}
+  catch(e){$('state').textContent='Could not load requests ('+e.message+'). Retrying in a minute.'}
+}
+
+/* ---------- list ---------- */
+function counts(){
+  const c=s=>rows.filter(r=>r.status===s).length;
+  const late=rows.filter(r=>r.status==='Open'&&Date.now()-parseT(r.raisedAt)>864e5).length;
+  const done=rows.filter(r=>r.status==='Closed'&&parseT(r.resolvedAt)&&parseT(r.raisedAt));
+  const avg=done.length?dur(done.reduce((a,r)=>a+parseT(r.resolvedAt)-parseT(r.raisedAt),0)/done.length):'—';
+  $('counts').innerHTML=[['Open',c('Open'),1],['WIP',c('WIP')],['Closed',c('Closed')],['Open over 24 h',late,1],['Avg resolution',avg]]
+    .map(([l,n,h])=>`<div class="${h&&n?'hot':''}"><b>${esc(n)}</b><span class="small mute">${l}</span></div>`).join('');
+}
+const tookOf=r=>r.took||(parseT(r.resolvedAt)&&parseT(r.raisedAt)?dur(parseT(r.resolvedAt)-parseT(r.raisedAt)):'');
+function render(){
+  counts();
+  const q=$('q').value.trim().toLowerCase(),fs=$('fs').value;
+  const list=rows.filter(r=>(!fs||r.status===fs)&&(!q||[r.subId,r.customer,r.contact].join(' ').toLowerCase().includes(q)));
+  $('tb').innerHTML=list.length?list.map((r,i)=>`<tr class="r" tabindex="0" data-s="${esc(r.subId)}"><td class="id">${esc(r.subId)}${r.priority&&r.priority!=='Normal'?`<div class="warn">${esc(r.priority)}</div>`:''}</td><td>${esc(r.customer)}<div class="small mute">${esc(r.contact)} · ${esc(r.phone)}</div></td><td style="white-space:nowrap">${esc(r.raisedAt)}<div class="small mute">${esc(r.raisedBy)}</div></td><td><span class="st s${STS.indexOf(r.status)}">${esc(r.status||'Open')}</span><div class="small mute">${r.status==='Closed'?(r.resolvedAt?'Resolved '+esc(r.resolvedAt)+'<br>Took '+esc(tookOf(r)):''):'Open for '+esc(dur(Date.now()-parseT(r.raisedAt)))}</div></td><td>${r.remarks?esc(r.remarks)+`<div class="small mute">${esc(r.agent)}</div>`:'<span class="warn">No remarks yet</span>'}</td></tr>`).join('')
+    :`<tr><td colspan="5" class="empty">${rows.length?'No request matches this search.':'No requests yet. Raise the first one with the form.'}</td></tr>`;
+  for(const td of document.querySelectorAll('.stack td')){let i=0,p=td;while(p=p.previousElementSibling)i++;td.dataset.l=['Subscription','Customer','Raised on','Status','Remarks'][i]||''}
+}
+$('q').oninput=render;$('fs').onchange=render;
+const pick=e=>{const tr=e.target.closest('tr.r');if(!tr)return;cur=rows.find(x=>x.subId===tr.dataset.s);if(cur){fillDlg();$('dlg').showModal()}};
+$('tb').onclick=pick;$('tb').onkeydown=e=>{if(e.key==='Enter')pick(e)};
+$('dx').onclick=()=>$('dlg').close();
+function fillDlg(){
+  const r=cur,kv=a=>a.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+  $('dId').textContent='Subscription '+r.subId;$('dSub').textContent=r.customer;
+  $('dkv').innerHTML=kv([['Contact',r.contact+' · '+r.phone],['Preferred callback',r.when||'Any time'],['Priority',r.priority],['Issue',r.issue],['Raised by',r.raisedBy],['Raised on',r.raisedAt]]);
+  $('dsup').innerHTML=kv([['Status',r.status||'Open'],['Support agent',r.agent||'—'],['Remarks',r.remarks||'Not written yet'],['Last updated',r.updatedAt||'—'],['Resolved on',r.status==='Closed'?r.resolvedAt||'Not recorded':'Not yet'],['Resolution time',r.status==='Closed'?tookOf(r)||'—':'Open for '+dur(Date.now()-parseT(r.raisedAt))]]);
+  $('dadmin').hidden=!adminKey;armed=false;$('ddel').textContent='Delete request';$('dno').hidden=true;$('dmsg').textContent='';$('ddel').disabled=false;
+}
+
+/* ---------- owner delete (open the page with #admin once to enter the key) ---------- */
+let armed=false;
+$('dno').onclick=()=>fillDlg();
+$('ddel').onclick=async()=>{
+  if(!armed){armed=true;$('ddel').textContent='Yes, delete '+cur.subId;$('dno').hidden=false;$('dmsg').textContent='Press again to delete for good.';return}
+  $('ddel').disabled=true;$('dno').hidden=true;$('dmsg').textContent='Deleting...';
+  try{await api({action:'delete',subId:cur.subId,key:adminKey});$('dlg').close();load()}
+  catch(e){$('dmsg').textContent='Not deleted: '+e.message;$('ddel').disabled=false;armed=false;$('ddel').textContent='Delete request'}
+};
+function adminCheck(){if(location.hash==='#admin'){$('akey').value=adminKey;$('adm').showModal()}}
+$('ax').onclick=()=>$('adm').close();
+$('asave').onclick=()=>{adminKey=clean($('akey').value);ls.set('cb-admin',adminKey);$('adm').close()};
+$('aclear').onclick=()=>{adminKey='';ls.set('cb-admin','');$('akey').value='';$('adm').close()};
+window.addEventListener('hashchange',adminCheck);adminCheck();
+
+/* ---------- raise ---------- */
+const subMsg=v=>!v?'':/^(11|12|14|21|61)/.test(v)?'':'Subscription ID must start with 11, 12, 14, 21 or 61.';
+const phoneMsg=v=>!v?'':!/^[6-9]/.test(v)?'Mobile number must start with 6, 7, 8 or 9.':v.length!==10?`Mobile number must be exactly 10 digits (now ${v.length}).`:'';
+$('phone').oninput=()=>{const el=$('phone'),v=el.value.replace(/\D/g,'').slice(0,10);if(el.value!==v)el.value=v;$('phHint').textContent=phoneMsg(v)};
+$('subId').oninput=()=>{
+  const v=normSub($('subId').value),m=subMsg(v);
+  if(m){$('subHint').textContent=m;return}
+  const r=rows.find(x=>normSub(x.subId)===v);
+  $('subHint').textContent=!r||!v?'':r.status==='Closed'?'':`Already ${r.status||'Open'}: raised ${r.raisedAt} by ${r.raisedBy}.`;
+};
+$('f').onsubmit=async e=>{
+  e.preventDefault();
+  const subId=normSub($('subId').value),ph=$('phone').value.replace(/\D/g,'');
+  const req={action:'raise',subId,customer:clean($('cust').value),contact:clean($('cperson').value),phone:ph,when:$('when').value,priority:$('prio').value,issue:$('issue').value.trim(),raisedBy:clean($('me').value),website:$('website').value};
+  const bad=!subId||subMsg(subId)?subMsg(subId)||'Enter the Subscription ID.':!/^[6-9]\d{9}$/.test(ph)?phoneMsg(ph)||'Enter a 10-digit mobile number.':!req.customer||!req.contact||!req.issue||!req.raisedBy?'Please fill in every field marked *.':'';
+  if(bad){$('fmsg').textContent='Not raised: '+bad;return}
+  $('go').disabled=true;$('fmsg').textContent='Saving to the Google Sheet...';
+  try{
+    const j=await api(req);
+    $('fmsg').textContent=`Raised for ${subId}${j.reopened?' (re-opened; the earlier closed request is kept in the History tab)':''}. It is in the Google Sheet now.`;
+    $('f').reset();$('subHint').textContent='';$('phHint').textContent='';load();
+  }catch(err){$('fmsg').textContent='Not raised: '+err.message}
+  $('go').disabled=false;
+};
+
+render();load();setInterval(load,60000);
+}
+</script>
+</body></html>
