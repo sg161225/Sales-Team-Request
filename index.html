@@ -81,6 +81,7 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
       <div class="tools">
         <input id="q" type="search" placeholder="Search subscription or contact" aria-label="Search">
         <select id="fs" aria-label="Filter by status"><option value="">All statuses</option><option>Open</option><option>WIP</option><option>Closed</option></select>
+        <select id="fc" aria-label="Filter by center"><option value="">All centers</option><option>GTL - CSPS</option><option>GTL - Non CSPS</option><option>Ocube</option><option>All-Set</option></select>
       </div>
       <div id="state" class="small mute" style="margin-bottom:6px">Loading requests...</div>
       <table class="stack"><thead><tr><th>Subscription</th><th>Contact</th><th>Raised on</th><th>Callback time</th><th>Status</th><th>Latest CLM remarks</th></tr></thead><tbody id="tb"></tbody></table>
@@ -93,7 +94,7 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
   <dl class="kv" id="dkv"></dl>
   <div class="slip"><h2 style="font-size:17px">Callback</h2><dl class="kv" id="dcb"></dl></div>
   <div class="slip"><h2 style="font-size:17px">CLM team</h2><dl class="kv" id="dsup"></dl>
-    <h2 style="font-size:17px">Remarks trail</h2><ul class="log" id="dtrail"></ul></div>
+    <h2 style="font-size:17px">Activity log</h2><ul class="log" id="dtrail"></ul></div>
   <div id="dadmin" hidden style="border-top:2px solid var(--brick);margin-top:6px;padding-top:12px">
     <h2 style="font-size:17px">Owner only</h2>
     <p class="small mute">Deletes this request's row from the Google Sheet. It cannot be undone here (use the sheet's version history).</p>
@@ -121,6 +122,7 @@ const parseT=v=>{const m=String(v||'').match(/(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d
 const dur=ms=>{if(!(ms>=0))return '';const m=Math.round(ms/60000),d=Math.floor(m/1440),h=Math.floor(m%1440/60),mm=m%60;return d?`${d} d ${h} h`:h?`${h} h ${mm} m`:`${mm} m`};
 let myIp='';
 fetch('https://api.ipify.org?format=json').then(r=>r.json()).then(j=>{if(j&&/^[0-9a-fA-F:.]{3,45}$/.test(j.ip))myIp=j.ip}).catch(()=>{});
+const ALL=()=>rows;
 let rows=[],cur=null,adminKey=ls.get('cb-admin');
 
 /* ---------- API ---------- */
@@ -137,6 +139,7 @@ async function load(){
 
 /* ---------- list ---------- */
 function counts(){
+  const fc=$('fc').value,rows=fc?ALL().filter(r=>r.center===fc):ALL();
   const c=s=>rows.filter(r=>r.status===s).length;
   const late=rows.filter(r=>r.status==='Open'&&Date.now()-parseT(r.raisedAt)>864e5).length;
   const done=rows.filter(r=>r.status==='Closed'&&parseT(r.resolvedAt)&&parseT(r.raisedAt));
@@ -156,13 +159,13 @@ function cbCell(r){const c=cbInfo(r);return `<div class="small"><span class="mut
 const tookOf=r=>r.took||(parseT(r.resolvedAt)&&parseT(r.raisedAt)?dur(parseT(r.resolvedAt)-parseT(r.raisedAt)):'');
 function render(){
   counts();
-  const q=$('q').value.trim().toLowerCase(),fs=$('fs').value;
-  const list=rows.filter(r=>(!fs||r.status===fs)&&(!q||[r.subId,r.contact].join(' ').toLowerCase().includes(q)));
-  $('tb').innerHTML=list.length?list.map((r,i)=>`<tr class="r" tabindex="0" data-s="${esc(r.subId)}"><td class="id">${esc(r.subId)}${r.priority&&r.priority!=='Normal'?`<div class="warn">${esc(r.priority)}</div>`:''}</td><td>${esc(r.contact)}<div class="small mute">${esc(r.phone)}</div>${r.product?`<div class="small mute">${esc(r.product)}</div>`:''}</td><td style="white-space:nowrap">${esc(r.raisedAt)}<div class="small mute">${esc(r.raisedBy)}</div></td><td>${cbCell(r)}</td><td><span class="st s${STS.indexOf(r.status)}">${esc(r.status||'Open')}</span><div class="small mute">${r.status==='Closed'?(r.resolvedAt?'Resolved '+esc(r.resolvedAt)+'<br>Took '+esc(tookOf(r)):''):'Open for '+esc(dur(Date.now()-parseT(r.raisedAt)))}</div></td><td>${r.remarks?`<div class="rm">${esc(r.remarks)}</div><div class="small mute">Updated ${esc(r.updatedAt)}${r.agent?' · '+esc(r.agent):''}${(r.trail||[]).length>1?` · ${r.trail.length} updates`:''}</div>`:'<span class="warn">No remarks yet</span>'}</td></tr>`).join('')
+  const q=$('q').value.trim().toLowerCase(),fs=$('fs').value,fc=$('fc').value;
+  const list=rows.filter(r=>(!fs||r.status===fs)&&(!fc||r.center===fc)&&(!q||[r.subId,r.contact].join(' ').toLowerCase().includes(q)));
+  $('tb').innerHTML=list.length?list.map((r,i)=>`<tr class="r" tabindex="0" data-s="${esc(r.subId)}"><td class="id">${esc(r.subId)}${r.priority&&r.priority!=='Normal'?`<div class="warn">${esc(r.priority)}</div>`:''}</td><td>${esc(r.contact)}<div class="small mute">${esc(r.phone)}</div>${r.product?`<div class="small mute">${esc(r.product)}</div>`:''}</td><td style="white-space:nowrap">${esc(r.raisedAt)}<div class="small mute">${esc(r.raisedBy)}</div></td><td>${cbCell(r)}</td><td><span class="st s${STS.indexOf(r.status)}">${esc(r.status||'Open')}</span><div class="small mute">${r.status==='Closed'?(r.resolvedAt?'Resolved '+esc(r.resolvedAt)+'<br>Took '+esc(tookOf(r)):''):'Open for '+esc(dur(Date.now()-parseT(r.raisedAt)))}</div></td><td>${r.remarks?`<div class="rm">${esc(r.remarks)}</div><div class="small mute">Updated ${esc(r.updatedAt)}${r.agent?' · '+esc(r.agent):''}${(n=>n>1?` · ${n} remark updates`:'')((r.trail||[]).filter(t=>t.act==='Remarks updated').length)}</div>`:'<span class="warn">No remarks yet</span>'}</td></tr>`).join('')
     :`<tr><td colspan="6" class="empty">${rows.length?'No request matches this search.':'No requests yet. Raise the first one with the form.'}</td></tr>`;
   for(const td of document.querySelectorAll('.stack td')){let i=0,p=td;while(p=p.previousElementSibling)i++;td.dataset.l=['Subscription','Contact','Raised on','Callback','Status','Remarks'][i]||''}
 }
-$('q').oninput=render;$('fs').onchange=render;
+$('q').oninput=render;$('fs').onchange=render;$('fc').onchange=render;
 const pick=e=>{const tr=e.target.closest('tr.r');if(!tr)return;cur=rows.find(x=>x.subId===tr.dataset.s);if(cur){fillDlg();$('dlg').showModal()}};
 $('tb').onclick=pick;$('tb').onkeydown=e=>{if(e.key==='Enter')pick(e)};
 $('dx').onclick=()=>$('dlg').close();
@@ -173,7 +176,7 @@ function fillDlg(){
   const ci=cbInfo(r);
   $('dcb').innerHTML=kv([['Preferred time (sales)',r.when||'Any time'],['Call attempted (CLM)',r.attempt||'Not yet'],['Timing',ci.txt]]);
   const tr=(r.trail||[]).slice().reverse();
-  $('dtrail').innerHTML=tr.length?tr.map(t=>`<li><b>${esc(t.at)}</b> · ${esc(t.agent||'CLM')} · ${esc(t.status)}${t.attempt?' · call attempted '+esc(t.attempt):''}<br>${esc(t.remarks||'(no remarks text)')}</li>`).join(''):'<li class="mute">No updates from the CLM team yet.</li>';
+  $('dtrail').innerHTML=tr.length?tr.map(t=>`<li><b>${esc(t.act)}</b> <span class="small mute">· ${esc(t.at)} · ${esc(t.by)}</span><br>${t.old&&t.old!=='(bulk edit)'?`<span class="mute">${esc(t.old)}</span> → `:''}${esc(t.val||'(cleared)')}</li>`).join(''):'<li class="mute">No activity yet.</li>';
   $('dsup').innerHTML=kv([['Status',r.status||'Open'],['Support agent',r.agent||'—'],['Remarks',r.remarks||'Not written yet'],['Last updated',r.updatedAt||'—'],['Resolved on',r.status==='Closed'?r.resolvedAt||'Not recorded':'Not yet'],['Resolution time',r.status==='Closed'?tookOf(r)||'—':'Open for '+dur(Date.now()-parseT(r.raisedAt))]]);
   $('dadmin').hidden=!adminKey;armed=false;$('ddel').textContent='Delete request';$('dno').hidden=true;$('dmsg').textContent='';$('ddel').disabled=false;
 }
