@@ -39,6 +39,8 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
 .dh{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:18px 20px;border-bottom:2px solid var(--ink)}
 .db{padding:16px 20px;overflow:auto}
 .kv{display:grid;grid-template-columns:9.5em minmax(0,1fr);gap:4px 12px;font-size:14px;margin:0 0 14px}.kv dt{color:var(--mute)}.kv dd{margin:0;overflow-wrap:anywhere}
+.okc{color:var(--ok);font-size:13px}.rm{font-weight:500}
+.log{list-style:none;padding:0;margin:0;font-size:14px}.log li{border-left:3px solid var(--rule);padding:2px 0 10px 12px}.log li:first-child{border-left-color:var(--ink)}
 .slip{border-top:2px dashed var(--rule);padding-top:10px}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em}.stack td::before{content:attr(data-l);float:left;width:7.5em;margin-left:-8em;color:var(--mute)}.two,.kv{grid-template-columns:minmax(0,1fr)}}
 </style></head><body>
@@ -81,7 +83,7 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
         <select id="fs" aria-label="Filter by status"><option value="">All statuses</option><option>Open</option><option>WIP</option><option>Closed</option></select>
       </div>
       <div id="state" class="small mute" style="margin-bottom:6px">Loading requests...</div>
-      <table class="stack"><thead><tr><th>Subscription</th><th>Contact</th><th>Raised on</th><th>Status</th><th>Support remarks</th></tr></thead><tbody id="tb"></tbody></table>
+      <table class="stack"><thead><tr><th>Subscription</th><th>Contact</th><th>Raised on</th><th>Callback time</th><th>Status</th><th>Latest CLM remarks</th></tr></thead><tbody id="tb"></tbody></table>
     </section>
   </div>
 </div></div>
@@ -89,7 +91,9 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
 <dialog id="dlg"><div class="dh"><div><div class="id" id="dId"></div><div class="small mute" id="dSub"></div></div><button class="ghost" id="dx">Close</button></div>
 <div class="db">
   <dl class="kv" id="dkv"></dl>
-  <div class="slip"><h2 style="font-size:17px">Support</h2><dl class="kv" id="dsup"></dl></div>
+  <div class="slip"><h2 style="font-size:17px">Callback</h2><dl class="kv" id="dcb"></dl></div>
+  <div class="slip"><h2 style="font-size:17px">CLM team</h2><dl class="kv" id="dsup"></dl>
+    <h2 style="font-size:17px">Remarks trail</h2><ul class="log" id="dtrail"></ul></div>
   <div id="dadmin" hidden style="border-top:2px solid var(--brick);margin-top:6px;padding-top:12px">
     <h2 style="font-size:17px">Owner only</h2>
     <p class="small mute">Deletes this request's row from the Google Sheet. It cannot be undone here (use the sheet's version history).</p>
@@ -121,12 +125,12 @@ let rows=[],cur=null,adminKey=ls.get('cb-admin');
 
 /* ---------- API ---------- */
 async function api(body){
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(API))throw new Error('this page is not connected to the Google Sheet yet. The Apps Script Web app URL (ending in /exec) must be pasted into index.html');
   const r=body?await fetch(API,{method:'POST',body:JSON.stringify(body)}):await fetch(API+'?t='+Date.now());
   if(!r.ok)throw new Error('The server answered '+r.status);
   const j=await r.json();if(!j.ok)throw new Error(j.error||'Something went wrong');return j;
 }
 async function load(){
-  if(API.startsWith('PASTE')){$('state').textContent='Not set up yet: paste the Apps Script web app URL into this page.';return}
   try{const j=await api();rows=j.rows||[];$('state').textContent='';render()}
   catch(e){$('state').textContent='Could not load requests ('+e.message+'). Retrying in a minute.'}
 }
@@ -140,14 +144,23 @@ function counts(){
   $('counts').innerHTML=[['Open',c('Open'),1],['WIP',c('WIP')],['Closed',c('Closed')],['Open over 24 h',late,1],['Avg resolution',avg]]
     .map(([l,n,h])=>`<div class="${h&&n?'hot':''}"><b>${esc(n)}</b><span class="small mute">${l}</span></div>`).join('');
 }
+/* preferred time (sales) vs first call attempt (CLM) */
+function cbInfo(r){
+  const pref=parseT(r.when),att=parseT(r.attempt),now=Date.now();
+  if(att){if(pref&&att-pref>5*60000)return{cls:'warn',txt:'Late by '+dur(att-pref)};return{cls:'okc',txt:pref?'On time':'Attempted'}}
+  if(r.status==='Closed')return{cls:'mute',txt:'Attempt time not entered'};
+  if(pref&&now>pref)return{cls:'warn',txt:'Not attempted · overdue '+dur(now-pref)};
+  return{cls:'mute',txt:'Not attempted yet'};
+}
+function cbCell(r){const c=cbInfo(r);return `<div class="small"><span class="mute">Preferred</span> ${esc(r.when||'Any time')}</div><div class="small"><span class="mute">Attempted</span> ${esc(r.attempt||'—')}</div><div class="${c.cls} small">${esc(c.txt)}</div>`}
 const tookOf=r=>r.took||(parseT(r.resolvedAt)&&parseT(r.raisedAt)?dur(parseT(r.resolvedAt)-parseT(r.raisedAt)):'');
 function render(){
   counts();
   const q=$('q').value.trim().toLowerCase(),fs=$('fs').value;
   const list=rows.filter(r=>(!fs||r.status===fs)&&(!q||[r.subId,r.contact].join(' ').toLowerCase().includes(q)));
-  $('tb').innerHTML=list.length?list.map((r,i)=>`<tr class="r" tabindex="0" data-s="${esc(r.subId)}"><td class="id">${esc(r.subId)}${r.priority&&r.priority!=='Normal'?`<div class="warn">${esc(r.priority)}</div>`:''}</td><td>${esc(r.contact)}<div class="small mute">${esc(r.phone)}</div>${r.product?`<div class="small mute">${esc(r.product)}</div>`:''}</td><td style="white-space:nowrap">${esc(r.raisedAt)}<div class="small mute">${esc(r.raisedBy)}</div></td><td><span class="st s${STS.indexOf(r.status)}">${esc(r.status||'Open')}</span><div class="small mute">${r.status==='Closed'?(r.resolvedAt?'Resolved '+esc(r.resolvedAt)+'<br>Took '+esc(tookOf(r)):''):'Open for '+esc(dur(Date.now()-parseT(r.raisedAt)))}</div></td><td>${r.remarks?esc(r.remarks)+`<div class="small mute">${esc(r.agent)}</div>`:'<span class="warn">No remarks yet</span>'}</td></tr>`).join('')
-    :`<tr><td colspan="5" class="empty">${rows.length?'No request matches this search.':'No requests yet. Raise the first one with the form.'}</td></tr>`;
-  for(const td of document.querySelectorAll('.stack td')){let i=0,p=td;while(p=p.previousElementSibling)i++;td.dataset.l=['Subscription','Contact','Raised on','Status','Remarks'][i]||''}
+  $('tb').innerHTML=list.length?list.map((r,i)=>`<tr class="r" tabindex="0" data-s="${esc(r.subId)}"><td class="id">${esc(r.subId)}${r.priority&&r.priority!=='Normal'?`<div class="warn">${esc(r.priority)}</div>`:''}</td><td>${esc(r.contact)}<div class="small mute">${esc(r.phone)}</div>${r.product?`<div class="small mute">${esc(r.product)}</div>`:''}</td><td style="white-space:nowrap">${esc(r.raisedAt)}<div class="small mute">${esc(r.raisedBy)}</div></td><td>${cbCell(r)}</td><td><span class="st s${STS.indexOf(r.status)}">${esc(r.status||'Open')}</span><div class="small mute">${r.status==='Closed'?(r.resolvedAt?'Resolved '+esc(r.resolvedAt)+'<br>Took '+esc(tookOf(r)):''):'Open for '+esc(dur(Date.now()-parseT(r.raisedAt)))}</div></td><td>${r.remarks?`<div class="rm">${esc(r.remarks)}</div><div class="small mute">Updated ${esc(r.updatedAt)}${r.agent?' · '+esc(r.agent):''}${(r.trail||[]).length>1?` · ${r.trail.length} updates`:''}</div>`:'<span class="warn">No remarks yet</span>'}</td></tr>`).join('')
+    :`<tr><td colspan="6" class="empty">${rows.length?'No request matches this search.':'No requests yet. Raise the first one with the form.'}</td></tr>`;
+  for(const td of document.querySelectorAll('.stack td')){let i=0,p=td;while(p=p.previousElementSibling)i++;td.dataset.l=['Subscription','Contact','Raised on','Callback','Status','Remarks'][i]||''}
 }
 $('q').oninput=render;$('fs').onchange=render;
 const pick=e=>{const tr=e.target.closest('tr.r');if(!tr)return;cur=rows.find(x=>x.subId===tr.dataset.s);if(cur){fillDlg();$('dlg').showModal()}};
@@ -156,7 +169,11 @@ $('dx').onclick=()=>$('dlg').close();
 function fillDlg(){
   const r=cur,kv=a=>a.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
   $('dId').textContent='Subscription '+r.subId;$('dSub').textContent=r.contact;
-  $('dkv').innerHTML=kv([['Contact',r.contact+' · '+r.phone],['Preferred callback',r.when||'Any time'],['Product',r.product||'—'],['Center Name',r.center||'—'],['Priority',r.priority],['Issue',r.issue],['Raised by',r.raisedBy],['Raised on',r.raisedAt]]);
+  $('dkv').innerHTML=kv([['Contact',r.contact+' · '+r.phone],['Product',r.product||'—'],['Center Name',r.center||'—'],['Priority',r.priority],['Issue',r.issue],['Raised by',r.raisedBy],['Raised on',r.raisedAt]]);
+  const ci=cbInfo(r);
+  $('dcb').innerHTML=kv([['Preferred time (sales)',r.when||'Any time'],['Call attempted (CLM)',r.attempt||'Not yet'],['Timing',ci.txt]]);
+  const tr=(r.trail||[]).slice().reverse();
+  $('dtrail').innerHTML=tr.length?tr.map(t=>`<li><b>${esc(t.at)}</b> · ${esc(t.agent||'CLM')} · ${esc(t.status)}${t.attempt?' · call attempted '+esc(t.attempt):''}<br>${esc(t.remarks||'(no remarks text)')}</li>`).join(''):'<li class="mute">No updates from the CLM team yet.</li>';
   $('dsup').innerHTML=kv([['Status',r.status||'Open'],['Support agent',r.agent||'—'],['Remarks',r.remarks||'Not written yet'],['Last updated',r.updatedAt||'—'],['Resolved on',r.status==='Closed'?r.resolvedAt||'Not recorded':'Not yet'],['Resolution time',r.status==='Closed'?tookOf(r)||'—':'Open for '+dur(Date.now()-parseT(r.raisedAt))]]);
   $('dadmin').hidden=!adminKey;armed=false;$('ddel').textContent='Delete request';$('dno').hidden=true;$('dmsg').textContent='';$('ddel').disabled=false;
 }
