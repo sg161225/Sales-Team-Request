@@ -58,12 +58,12 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
       <label for="subId">Subscription ID *</label><input id="subId" required placeholder="Starts with 11, 12, 14, 21 or 61">
       <div class="warn" id="subHint"></div>
       <div class="two">
-        <div><label for="cperson">Contact person *</label><input id="cperson" required></div>
+        <div><label for="cperson">Contact person *</label><input id="cperson" required><div class="warn" id="cpHint"></div></div>
         <div><label for="phone">Phone *</label><input id="phone" required inputmode="numeric" maxlength="10" placeholder="10-digit mobile"><div class="warn" id="phHint"></div></div>
       </div>
       <div class="two">
         <div><label for="wdate">Preferred date</label><input id="wdate" type="date"></div>
-        <div><label for="wtime">Preferred time</label><input id="wtime" type="time"><div class="small mute">Leave empty if any time is fine</div></div>
+        <div><label for="wtime">Preferred time</label><input id="wtime" type="time"><div class="small mute">Leave empty if any time is fine</div><div class="warn" id="wHint"></div></div>
       </div>
       <div class="two">
         <div><label for="prio">Priority</label><select id="prio"><option>Normal</option><option>High</option><option>Urgent</option></select></div>
@@ -73,7 +73,7 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
         <div><label for="center">Center Name *</label><select id="center" required><option value="">Select center</option><option>GTL - CSPS</option><option>GTL - Non CSPS</option><option>Ocube</option><option>All-Set</option></select></div>
       </div>
       <label for="issue">What the customer needs *</label><textarea id="issue" required></textarea>
-      <label for="me">Your name (raised by) *</label><input id="me" required>
+      <label for="me">Your name (raised by) *</label><input id="me" required><div class="warn" id="meHint"></div>
       <div class="hp" aria-hidden="true"><label for="website">Website</label><input id="website" tabindex="-1"></div>
       <div class="row" style="margin-top:14px"><button type="submit" id="go">Raise request</button></div>
       <div class="msg" id="fmsg" role="status"></div>
@@ -213,6 +213,15 @@ window.addEventListener('hashchange',adminCheck);adminCheck();
 /* ---------- raise ---------- */
 const subMsg=v=>!v?'':/^(11|12|14|21|61)/.test(v)?'':'Subscription ID must start with 11, 12, 14, 21 or 61.';
 const phoneMsg=v=>!v?'':!/^[6-9]/.test(v)?'Mobile number must start with 6, 7, 8 or 9.':v.length!==10?`Mobile number must be exactly 10 digits (now ${v.length}).`:'';
+/* names: letters only (no digits), at least 2 letters */
+const nameMsg=(v,what)=>!v?'':/\d/.test(v)?what+' cannot contain numbers.':(v.match(/\p{L}/gu)||[]).length<2?'Enter a real '+what.toLowerCase()+'.':'';
+$('cperson').oninput=()=>{$('cpHint').textContent=nameMsg(clean($('cperson').value),'Contact person')};
+$('me').oninput=()=>{$('meHint').textContent=nameMsg(clean($('me').value),'Your name')};
+/* preferred date/time cannot be in the past */
+const todayStr=()=>{const n=new Date();return n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-'+String(n.getDate()).padStart(2,'0')};
+const whenMsg=w=>{if(!w)return '';if(hasTime(w))return parseT(w)<Date.now()-60000?'Preferred time is already past. Pick a later time.':'';return w<todayStr()?'Preferred date is already past.':''};
+const setMin=()=>{$('wdate').min=todayStr()};setMin();
+$('wdate').onchange=$('wtime').onchange=()=>{$('wHint').textContent=whenMsg(prefWhen())};
 $('phone').oninput=()=>{const el=$('phone'),v=el.value.replace(/\D/g,'').slice(0,10);if(el.value!==v)el.value=v;$('phHint').textContent=phoneMsg(v)};
 $('subId').oninput=()=>{
   const v=normSub($('subId').value),m=subMsg(v);
@@ -224,13 +233,13 @@ $('f').onsubmit=async e=>{
   e.preventDefault();
   const subId=normSub($('subId').value),ph=$('phone').value.replace(/\D/g,'');
   const req={action:'raise',subId,contact:clean($('cperson').value),phone:ph,when:prefWhen(),priority:$('prio').value,issue:$('issue').value.trim(),raisedBy:clean($('me').value),product:$('product').value,center:$('center').value,ip:myIp,website:$('website').value};
-  const bad=!subId||subMsg(subId)?subMsg(subId)||'Enter the Subscription ID.':!/^[6-9]\d{9}$/.test(ph)?phoneMsg(ph)||'Enter a 10-digit mobile number.':!req.product?'Please choose a Product.':!req.center?'Please choose a Center Name.':!req.contact||!req.issue||!req.raisedBy?'Please fill in every field marked *.':'';
+  const when=prefWhen(),bad=nameMsg(req.contact,'Contact person')||nameMsg(req.raisedBy,'Your name')||whenMsg(when)||(!subId||subMsg(subId)?subMsg(subId)||'Enter the Subscription ID.':!/^[6-9]\d{9}$/.test(ph)?phoneMsg(ph)||'Enter a 10-digit mobile number.':!req.product?'Please choose a Product.':!req.center?'Please choose a Center Name.':!req.contact||!req.issue||!req.raisedBy?'Please fill in every field marked *.':'');
   if(bad){$('fmsg').textContent='Not raised: '+bad;return}
   $('go').disabled=true;$('fmsg').textContent='Saving to the Google Sheet...';
   try{
     const j=await api(req);
     $('fmsg').textContent=`Raised for ${subId}${j.reopened?' (re-opened; the earlier closed request is kept in the History tab)':''}. It is in the Google Sheet now.`;
-    $('f').reset();$('subHint').textContent='';$('phHint').textContent='';load();
+    $('f').reset();setMin();['subHint','phHint','cpHint','meHint','wHint'].forEach(x=>$(x).textContent='');load();
   }catch(err){$('fmsg').textContent='Not raised: '+err.message}
   $('go').disabled=false;
 };
