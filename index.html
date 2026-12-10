@@ -55,7 +55,6 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
       <h2>Raise a callback</h2>
       <label for="subId">Subscription ID *</label><input id="subId" required placeholder="Starts with 11, 12, 14, 21 or 61">
       <div class="warn" id="subHint"></div>
-      <label for="cust">Customer / firm name *</label><input id="cust" required>
       <div class="two">
         <div><label for="cperson">Contact person *</label><input id="cperson" required></div>
         <div><label for="phone">Phone *</label><input id="phone" required inputmode="numeric" maxlength="10" placeholder="10-digit mobile"><div class="warn" id="phHint"></div></div>
@@ -65,7 +64,7 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
         <div><label for="prio">Priority</label><select id="prio"><option>Normal</option><option>High</option><option>Urgent</option></select></div>
       </div>
       <div class="two">
-        <div><label for="product">Product *</label><select id="product" required><option value="">Select product</option><option>Busy 21</option><option>Magic</option><option>Busy Online</option><option>Busy for Mandi</option><option>Busy Mobile App</option></select></div>
+        <div><label for="product">Product *</label><select id="product" required><option value="">Select product</option><option>Mobile App</option><option>Desktop</option></select></div>
         <div><label for="center">Center Name *</label><select id="center" required><option value="">Select center</option><option>GTL - CSPS</option><option>GTL - Non CSPS</option><option>Ocube</option><option>All-Set</option></select></div>
       </div>
       <label for="issue">What the customer needs *</label><textarea id="issue" required></textarea>
@@ -78,11 +77,11 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
     <section class="panel">
       <h2>All requests</h2>
       <div class="tools">
-        <input id="q" type="search" placeholder="Search subscription, customer, contact" aria-label="Search">
+        <input id="q" type="search" placeholder="Search subscription or contact" aria-label="Search">
         <select id="fs" aria-label="Filter by status"><option value="">All statuses</option><option>Open</option><option>WIP</option><option>Closed</option></select>
       </div>
       <div id="state" class="small mute" style="margin-bottom:6px">Loading requests...</div>
-      <table class="stack"><thead><tr><th>Subscription</th><th>Customer</th><th>Raised on</th><th>Status</th><th>Support remarks</th></tr></thead><tbody id="tb"></tbody></table>
+      <table class="stack"><thead><tr><th>Subscription</th><th>Contact</th><th>Raised on</th><th>Status</th><th>Support remarks</th></tr></thead><tbody id="tb"></tbody></table>
     </section>
   </div>
 </div></div>
@@ -106,7 +105,7 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
 <script>
 {
 /* ======= PASTE YOUR APPS SCRIPT WEB APP URL HERE ======= */
-const API='https://script.google.com/macros/s/AKfycbwiLsZ84c_SqCcONGAitEH7Jah18U5Njpw0iR2Is_q1ihhokLYxobHRZ7Xe4BKM173Z/exec';
+const API='PASTE_WEB_APP_URL_HERE';
 /* ======================================================== */
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -145,10 +144,10 @@ const tookOf=r=>r.took||(parseT(r.resolvedAt)&&parseT(r.raisedAt)?dur(parseT(r.r
 function render(){
   counts();
   const q=$('q').value.trim().toLowerCase(),fs=$('fs').value;
-  const list=rows.filter(r=>(!fs||r.status===fs)&&(!q||[r.subId,r.customer,r.contact].join(' ').toLowerCase().includes(q)));
-  $('tb').innerHTML=list.length?list.map((r,i)=>`<tr class="r" tabindex="0" data-s="${esc(r.subId)}"><td class="id">${esc(r.subId)}${r.priority&&r.priority!=='Normal'?`<div class="warn">${esc(r.priority)}</div>`:''}</td><td>${esc(r.customer)}<div class="small mute">${esc(r.contact)} · ${esc(r.phone)}</div>${r.product?`<div class="small mute">${esc(r.product)}</div>`:''}</td><td style="white-space:nowrap">${esc(r.raisedAt)}<div class="small mute">${esc(r.raisedBy)}</div></td><td><span class="st s${STS.indexOf(r.status)}">${esc(r.status||'Open')}</span><div class="small mute">${r.status==='Closed'?(r.resolvedAt?'Resolved '+esc(r.resolvedAt)+'<br>Took '+esc(tookOf(r)):''):'Open for '+esc(dur(Date.now()-parseT(r.raisedAt)))}</div></td><td>${r.remarks?esc(r.remarks)+`<div class="small mute">${esc(r.agent)}</div>`:'<span class="warn">No remarks yet</span>'}</td></tr>`).join('')
+  const list=rows.filter(r=>(!fs||r.status===fs)&&(!q||[r.subId,r.contact].join(' ').toLowerCase().includes(q)));
+  $('tb').innerHTML=list.length?list.map((r,i)=>`<tr class="r" tabindex="0" data-s="${esc(r.subId)}"><td class="id">${esc(r.subId)}${r.priority&&r.priority!=='Normal'?`<div class="warn">${esc(r.priority)}</div>`:''}</td><td>${esc(r.contact)}<div class="small mute">${esc(r.phone)}</div>${r.product?`<div class="small mute">${esc(r.product)}</div>`:''}</td><td style="white-space:nowrap">${esc(r.raisedAt)}<div class="small mute">${esc(r.raisedBy)}</div></td><td><span class="st s${STS.indexOf(r.status)}">${esc(r.status||'Open')}</span><div class="small mute">${r.status==='Closed'?(r.resolvedAt?'Resolved '+esc(r.resolvedAt)+'<br>Took '+esc(tookOf(r)):''):'Open for '+esc(dur(Date.now()-parseT(r.raisedAt)))}</div></td><td>${r.remarks?esc(r.remarks)+`<div class="small mute">${esc(r.agent)}</div>`:'<span class="warn">No remarks yet</span>'}</td></tr>`).join('')
     :`<tr><td colspan="5" class="empty">${rows.length?'No request matches this search.':'No requests yet. Raise the first one with the form.'}</td></tr>`;
-  for(const td of document.querySelectorAll('.stack td')){let i=0,p=td;while(p=p.previousElementSibling)i++;td.dataset.l=['Subscription','Customer','Raised on','Status','Remarks'][i]||''}
+  for(const td of document.querySelectorAll('.stack td')){let i=0,p=td;while(p=p.previousElementSibling)i++;td.dataset.l=['Subscription','Contact','Raised on','Status','Remarks'][i]||''}
 }
 $('q').oninput=render;$('fs').onchange=render;
 const pick=e=>{const tr=e.target.closest('tr.r');if(!tr)return;cur=rows.find(x=>x.subId===tr.dataset.s);if(cur){fillDlg();$('dlg').showModal()}};
@@ -156,7 +155,7 @@ $('tb').onclick=pick;$('tb').onkeydown=e=>{if(e.key==='Enter')pick(e)};
 $('dx').onclick=()=>$('dlg').close();
 function fillDlg(){
   const r=cur,kv=a=>a.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
-  $('dId').textContent='Subscription '+r.subId;$('dSub').textContent=r.customer;
+  $('dId').textContent='Subscription '+r.subId;$('dSub').textContent=r.contact;
   $('dkv').innerHTML=kv([['Contact',r.contact+' · '+r.phone],['Preferred callback',r.when||'Any time'],['Product',r.product||'—'],['Center Name',r.center||'—'],['Priority',r.priority],['Issue',r.issue],['Raised by',r.raisedBy],['Raised on',r.raisedAt]]);
   $('dsup').innerHTML=kv([['Status',r.status||'Open'],['Support agent',r.agent||'—'],['Remarks',r.remarks||'Not written yet'],['Last updated',r.updatedAt||'—'],['Resolved on',r.status==='Closed'?r.resolvedAt||'Not recorded':'Not yet'],['Resolution time',r.status==='Closed'?tookOf(r)||'—':'Open for '+dur(Date.now()-parseT(r.raisedAt))]]);
   $('dadmin').hidden=!adminKey;armed=false;$('ddel').textContent='Delete request';$('dno').hidden=true;$('dmsg').textContent='';$('ddel').disabled=false;
@@ -190,8 +189,8 @@ $('subId').oninput=()=>{
 $('f').onsubmit=async e=>{
   e.preventDefault();
   const subId=normSub($('subId').value),ph=$('phone').value.replace(/\D/g,'');
-  const req={action:'raise',subId,customer:clean($('cust').value),contact:clean($('cperson').value),phone:ph,when:$('when').value,priority:$('prio').value,issue:$('issue').value.trim(),raisedBy:clean($('me').value),product:$('product').value,center:$('center').value,ip:myIp,website:$('website').value};
-  const bad=!subId||subMsg(subId)?subMsg(subId)||'Enter the Subscription ID.':!/^[6-9]\d{9}$/.test(ph)?phoneMsg(ph)||'Enter a 10-digit mobile number.':!req.product?'Please choose a Product.':!req.center?'Please choose a Center Name.':!req.customer||!req.contact||!req.issue||!req.raisedBy?'Please fill in every field marked *.':'';
+  const req={action:'raise',subId,contact:clean($('cperson').value),phone:ph,when:$('when').value,priority:$('prio').value,issue:$('issue').value.trim(),raisedBy:clean($('me').value),product:$('product').value,center:$('center').value,ip:myIp,website:$('website').value};
+  const bad=!subId||subMsg(subId)?subMsg(subId)||'Enter the Subscription ID.':!/^[6-9]\d{9}$/.test(ph)?phoneMsg(ph)||'Enter a 10-digit mobile number.':!req.product?'Please choose a Product.':!req.center?'Please choose a Center Name.':!req.contact||!req.issue||!req.raisedBy?'Please fill in every field marked *.':'';
   if(bad){$('fmsg').textContent='Not raised: '+bad;return}
   $('go').disabled=true;$('fmsg').textContent='Saving to the Google Sheet...';
   try{
