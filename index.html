@@ -159,6 +159,33 @@ function prefWhen(){
 }
 const hasTime=v=>/\d{1,2}:\d{2}/.test(v||'');
 const prefText=v=>!v?'Any time':hasTime(v)?v:v+' (any time)';
+/* Activity for sales: one entry per update (same minute + same person), in plain words */
+function activityHtml(r){
+  const all=(r.trail||[]).map(t=>({...t,by:pubBy(t.by,t.act,r.agent)}));
+  const groups=[];
+  all.forEach(t=>{const g=groups[groups.length-1];if(g&&g.at===t.at&&g.by===t.by)g.items.push(t);else groups.push({at:t.at,by:t.by,items:[t]})});
+  if(!groups.length)return '<li class="mute">No activity yet.</li>';
+  const day=r=>String(r).slice(0,10),hhmm=v=>String(v).slice(11,16)||v;
+  return groups.reverse().map(g=>{
+    const it=g.items,has=re=>it.some(t=>re.test(t.act)),last=re=>it.filter(t=>re.test(t.act)).pop();
+    const out=[];let head='Updated';
+    const raised=last(/^Request (raised|re-opened)/);
+    if(raised){head=/re-opened/.test(raised.act)?'Request re-opened':'Request raised';out.push(esc(String(raised.val).replace(/^Open · /,'')))}
+    const ex=last(/^Executive/);
+    if(ex){if(!raised)head='Executive assigned';out.push(/removed/.test(ex.act)?'Executive removed':'Assigned to <b>'+esc(ex.val)+'</b>')}
+    const rem=last(/^Remarks updated/);
+    if(rem){head='CLM update';out.push('Remark: <b>'+esc(rem.val||'(cleared)')+'</b>')}
+    const sts=it.filter(t=>/^Status changed/.test(t.act)&&t.old!=='(bulk edit)');
+    if(sts.length){const from=sts[0].old,to=sts[sts.length-1].val;if(to&&from!==to)out.push('Status: '+(from?esc(from)+' → ':'')+'<b>'+esc(to)+'</b>')}
+    const call=last(/^Call attempt/);
+    if(call&&call.val)out.push('Call attempted at '+esc(day(call.val)===day(g.at)?hhmm(call.val):call.val));
+    const res=last(/^Resolved/);
+    if(res){head='Closed';out.push('Resolved · '+esc(String(res.val).replace(/^Took/,'took')))}
+    if(has(/^Resolution cleared/)){head='Re-opened';out.push('Moved back from Closed')}
+    if(!out.length)return '';
+    return `<li><b>${head}</b> <span class="small mute">· ${esc(g.at)}${g.by?' · '+esc(g.by):''}</span><br>${out.join('<br>')}</li>`;
+  }).join('')||'<li class="mute">No activity yet.</li>';
+}
 /* editor IDs stay in the sheet only; the page shows the agent name */
 const pubBy=(b,act,agent)=>{b=String(b||'');if(!/@|^Unknown editor|^Backfilled/.test(b))return b;if(/^Executive/.test(act))return 'CLM team';const m=b.match(/\(row agent: (.*)\)\s*$/);return (m&&m[1])||agent||'CLM team'};
 /* preferred time (sales) vs first call attempt (CLM) */
@@ -192,7 +219,7 @@ function fillDlg(){
   const ci=cbInfo(r);
   $('dcb').innerHTML=kv([['Preferred time (sales)',prefText(r.when)],['Call attempted (CLM)',r.attempt||'Not yet'],['Timing',ci.txt]]);
   const tr=(r.trail||[]).slice().reverse();
-  $('dtrail').innerHTML=tr.length?tr.map(t=>({...t,by:pubBy(t.by,t.act,r.agent)})).map(t=>`<li><b>${esc(t.act)}</b> <span class="small mute">· ${esc(t.at)}${t.by?' · '+esc(t.by):''}</span><br>${t.old&&t.old!=='(bulk edit)'?`<span class="mute">${esc(t.old)}</span> → `:''}${esc(t.val||'(cleared)')}</li>`).join(''):'<li class="mute">No activity yet.</li>';
+  $('dtrail').innerHTML=activityHtml(r);
   $('dsup').innerHTML=kv([['Status',r.status||'Open'],['Support agent',r.agent||'—'],['Remarks',r.remarks||'Not written yet'],['Last updated',r.updatedAt||'—'],['Resolved on',r.status==='Closed'?r.resolvedAt||'Not recorded':'Not yet'],['Resolution time',r.status==='Closed'?tookOf(r)||'—':'Open for '+dur(Date.now()-parseT(r.raisedAt))]]);
   $('dadmin').hidden=!adminKey;armed=false;$('ddel').textContent='Delete request';$('dno').hidden=true;$('dmsg').textContent='';$('ddel').disabled=false;
 }
