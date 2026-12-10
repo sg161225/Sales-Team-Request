@@ -62,7 +62,10 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
         <div><label for="phone">Phone *</label><input id="phone" required inputmode="numeric" maxlength="10" placeholder="10-digit mobile"><div class="warn" id="phHint"></div></div>
       </div>
       <div class="two">
-        <div><label for="when">Preferred callback</label><input id="when" type="datetime-local"></div>
+        <div><label for="wdate">Preferred date</label><input id="wdate" type="date"></div>
+        <div><label for="wtime">Preferred time</label><input id="wtime" type="time"><div class="small mute">Leave empty if any time is fine</div></div>
+      </div>
+      <div class="two">
         <div><label for="prio">Priority</label><select id="prio"><option>Normal</option><option>High</option><option>Urgent</option></select></div>
       </div>
       <div class="two">
@@ -147,15 +150,26 @@ function counts(){
   $('counts').innerHTML=[['Open',c('Open'),1],['WIP',c('WIP')],['Closed',c('Closed')],['Open over 24 h',late,1],['Avg resolution',avg]]
     .map(([l,n,h])=>`<div class="${h&&n?'hot':''}"><b>${esc(n)}</b><span class="small mute">${l}</span></div>`).join('');
 }
+/* Only a time the sales person typed counts as a preferred time; a date alone means "any time that day". */
+function prefWhen(){
+  const d=$('wdate').value,t=$('wtime').value;
+  if(!t)return d;                                  // date only (or nothing)
+  if(d)return d+' '+t;
+  const n=new Date();return n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-'+String(n.getDate()).padStart(2,'0')+' '+t;
+}
+const hasTime=v=>/\d{1,2}:\d{2}/.test(v||'');
+const prefText=v=>!v?'Any time':hasTime(v)?v:v+' (any time)';
 /* preferred time (sales) vs first call attempt (CLM) */
 function cbInfo(r){
-  const pref=parseT(r.when),att=parseT(r.attempt),now=Date.now();
+  const pref=hasTime(r.when)?parseT(r.when):0,att=parseT(r.attempt),now=Date.now();
   if(att){if(pref&&att-pref>5*60000)return{cls:'warn',txt:'Late by '+dur(att-pref)};return{cls:'okc',txt:pref?'On time':'Attempted'}}
   if(r.status==='Closed')return{cls:'mute',txt:'Attempt time not entered'};
   if(pref&&now>pref)return{cls:'warn',txt:'Not attempted · overdue '+dur(now-pref)};
+  const day=!hasTime(r.when)&&/^(\d{4})-(\d{2})-(\d{2})$/.exec(r.when||'');
+  if(day&&now>new Date(+day[1],+day[2]-1,+day[3]+1).getTime())return{cls:'warn',txt:'Not attempted · preferred day passed'};
   return{cls:'mute',txt:'Not attempted yet'};
 }
-function cbCell(r){const c=cbInfo(r);return `<div class="small"><span class="mute">Preferred</span> ${esc(r.when||'Any time')}</div><div class="small"><span class="mute">Attempted</span> ${esc(r.attempt||'—')}</div><div class="${c.cls} small">${esc(c.txt)}</div>`}
+function cbCell(r){const c=cbInfo(r);return `<div class="small"><span class="mute">Preferred</span> ${esc(prefText(r.when))}</div><div class="small"><span class="mute">Attempted</span> ${esc(r.attempt||'—')}</div><div class="${c.cls} small">${esc(c.txt)}</div>`}
 const tookOf=r=>r.took||(parseT(r.resolvedAt)&&parseT(r.raisedAt)?dur(parseT(r.resolvedAt)-parseT(r.raisedAt)):'');
 function render(){
   counts();
@@ -174,7 +188,7 @@ function fillDlg(){
   $('dId').textContent='Subscription '+r.subId;$('dSub').textContent=r.contact;
   $('dkv').innerHTML=kv([['Contact',r.contact+' · '+r.phone],['Product',r.product||'—'],['Center Name',r.center||'—'],['Priority',r.priority],['Issue',r.issue],['Raised by',r.raisedBy],['Raised on',r.raisedAt]]);
   const ci=cbInfo(r);
-  $('dcb').innerHTML=kv([['Preferred time (sales)',r.when||'Any time'],['Call attempted (CLM)',r.attempt||'Not yet'],['Timing',ci.txt]]);
+  $('dcb').innerHTML=kv([['Preferred time (sales)',prefText(r.when)],['Call attempted (CLM)',r.attempt||'Not yet'],['Timing',ci.txt]]);
   const tr=(r.trail||[]).slice().reverse();
   $('dtrail').innerHTML=tr.length?tr.map(t=>`<li><b>${esc(t.act)}</b> <span class="small mute">· ${esc(t.at)} · ${esc(t.by)}</span><br>${t.old&&t.old!=='(bulk edit)'?`<span class="mute">${esc(t.old)}</span> → `:''}${esc(t.val||'(cleared)')}</li>`).join(''):'<li class="mute">No activity yet.</li>';
   $('dsup').innerHTML=kv([['Status',r.status||'Open'],['Support agent',r.agent||'—'],['Remarks',r.remarks||'Not written yet'],['Last updated',r.updatedAt||'—'],['Resolved on',r.status==='Closed'?r.resolvedAt||'Not recorded':'Not yet'],['Resolution time',r.status==='Closed'?tookOf(r)||'—':'Open for '+dur(Date.now()-parseT(r.raisedAt))]]);
@@ -209,7 +223,7 @@ $('subId').oninput=()=>{
 $('f').onsubmit=async e=>{
   e.preventDefault();
   const subId=normSub($('subId').value),ph=$('phone').value.replace(/\D/g,'');
-  const req={action:'raise',subId,contact:clean($('cperson').value),phone:ph,when:$('when').value,priority:$('prio').value,issue:$('issue').value.trim(),raisedBy:clean($('me').value),product:$('product').value,center:$('center').value,ip:myIp,website:$('website').value};
+  const req={action:'raise',subId,contact:clean($('cperson').value),phone:ph,when:prefWhen(),priority:$('prio').value,issue:$('issue').value.trim(),raisedBy:clean($('me').value),product:$('product').value,center:$('center').value,ip:myIp,website:$('website').value};
   const bad=!subId||subMsg(subId)?subMsg(subId)||'Enter the Subscription ID.':!/^[6-9]\d{9}$/.test(ph)?phoneMsg(ph)||'Enter a 10-digit mobile number.':!req.product?'Please choose a Product.':!req.center?'Please choose a Center Name.':!req.contact||!req.issue||!req.raisedBy?'Please fill in every field marked *.':'';
   if(bad){$('fmsg').textContent='Not raised: '+bad;return}
   $('go').disabled=true;$('fmsg').textContent='Saving to the Google Sheet...';
