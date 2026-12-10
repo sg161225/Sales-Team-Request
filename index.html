@@ -48,7 +48,7 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
 <div class="band"><div class="wrap">
   <div class="top">
     <div><h1>Callback request desk</h1>
-      <p class="mute">Sales raise a callback against a subscription here. It goes straight into the Google Sheet, support update Status and remarks there after the call, and this list shows them within a minute.</p></div>
+      <p class="mute">Sales raise a callback against a subscription here. It goes straight into the Google Sheet, support update Status and remarks there after the call, and this list syncs every 5 minutes between 10 AM and 7 PM.</p></div>
     <div class="counts" id="counts"></div>
   </div>
 
@@ -86,7 +86,7 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
         <select id="fs" aria-label="Filter by status"><option value="">All statuses</option><option>Open</option><option>WIP</option><option>Closed</option></select>
         <select id="fc" aria-label="Filter by center"><option value="">All centers</option><option>GTL - CSPS</option><option>GTL - Non CSPS</option><option>Ocube</option><option>All-Set</option></select>
       </div>
-      <div id="state" class="small mute" style="margin-bottom:6px">Loading requests...</div>
+      <div id="state" class="small mute" style="margin-bottom:6px">Loading requests...</div><div id="nextSync" class="small mute" style="margin-bottom:6px"></div>
       <table class="stack"><thead><tr><th>Subscription</th><th>Contact</th><th>Raised on</th><th>Callback time</th><th>Status</th><th>Latest CLM remarks</th></tr></thead><tbody id="tb"></tbody></table>
     </section>
   </div>
@@ -137,7 +137,7 @@ async function api(body){
 }
 async function load(){
   try{const j=await api();rows=j.rows||[];$('state').textContent='';render()}
-  catch(e){$('state').textContent='Could not load requests ('+e.message+'). Retrying in a minute.'}
+  catch(e){$('state').textContent='Could not load requests ('+e.message+'). Will retry at the next sync.'}
 }
 
 /* ---------- list ---------- */
@@ -159,6 +159,8 @@ function prefWhen(){
 }
 const hasTime=v=>/\d{1,2}:\d{2}/.test(v||'');
 const prefText=v=>!v?'Any time':hasTime(v)?v:v+' (any time)';
+/* editor IDs stay in the sheet only; the page shows the agent name */
+const pubBy=(b,act,agent)=>{b=String(b||'');if(!/@|^Unknown editor|^Backfilled/.test(b))return b;if(/^Executive/.test(act))return 'CLM team';const m=b.match(/\(row agent: (.*)\)\s*$/);return (m&&m[1])||agent||'CLM team'};
 /* preferred time (sales) vs first call attempt (CLM) */
 function cbInfo(r){
   const pref=hasTime(r.when)?parseT(r.when):0,att=parseT(r.attempt),now=Date.now();
@@ -190,7 +192,7 @@ function fillDlg(){
   const ci=cbInfo(r);
   $('dcb').innerHTML=kv([['Preferred time (sales)',prefText(r.when)],['Call attempted (CLM)',r.attempt||'Not yet'],['Timing',ci.txt]]);
   const tr=(r.trail||[]).slice().reverse();
-  $('dtrail').innerHTML=tr.length?tr.map(t=>`<li><b>${esc(t.act)}</b> <span class="small mute">· ${esc(t.at)} · ${esc(t.by)}</span><br>${t.old&&t.old!=='(bulk edit)'?`<span class="mute">${esc(t.old)}</span> → `:''}${esc(t.val||'(cleared)')}</li>`).join(''):'<li class="mute">No activity yet.</li>';
+  $('dtrail').innerHTML=tr.length?tr.map(t=>({...t,by:pubBy(t.by,t.act,r.agent)})).map(t=>`<li><b>${esc(t.act)}</b> <span class="small mute">· ${esc(t.at)}${t.by?' · '+esc(t.by):''}</span><br>${t.old&&t.old!=='(bulk edit)'?`<span class="mute">${esc(t.old)}</span> → `:''}${esc(t.val||'(cleared)')}</li>`).join(''):'<li class="mute">No activity yet.</li>';
   $('dsup').innerHTML=kv([['Status',r.status||'Open'],['Support agent',r.agent||'—'],['Remarks',r.remarks||'Not written yet'],['Last updated',r.updatedAt||'—'],['Resolved on',r.status==='Closed'?r.resolvedAt||'Not recorded':'Not yet'],['Resolution time',r.status==='Closed'?tookOf(r)||'—':'Open for '+dur(Date.now()-parseT(r.raisedAt))]]);
   $('dadmin').hidden=!adminKey;armed=false;$('ddel').textContent='Delete request';$('dno').hidden=true;$('dmsg').textContent='';$('ddel').disabled=false;
 }
@@ -244,7 +246,28 @@ $('f').onsubmit=async e=>{
   $('go').disabled=false;
 };
 
-render();load();setInterval(load,60000);
+/* Auto-sync: every 5 minutes (on the :00, :05, :10 ... marks), only between 10:00 and 19:00 */
+const SYNC_MIN=5,WIN_START=10,WIN_END=19;
+const hm=d=>String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+function nextSyncAt(from){
+  const d=new Date(from);d.setSeconds(0,0);
+  d.setMinutes(Math.floor(d.getMinutes()/SYNC_MIN)*SYNC_MIN+SYNC_MIN);   // next 5-minute mark
+  const start=new Date(d);start.setHours(WIN_START,0,0,0);
+  const end=new Date(d);end.setHours(WIN_END,0,0,0);
+  if(d<start)return start;                                              // before 10 AM -> 10:00 today
+  if(d>end){start.setDate(start.getDate()+1);return start}              // after 7 PM -> 10:00 tomorrow
+  return d;
+}
+let syncTimer;
+function schedule(){
+  clearTimeout(syncTimer);
+  const nx=nextSyncAt(Date.now()),today=new Date().toDateString()===nx.toDateString();
+  $('nextSync').textContent='Next sync '+(today?'at '+hm(nx):'tomorrow at '+hm(nx)+' (auto-sync runs 10 AM – 7 PM)');
+  syncTimer=setTimeout(async()=>{await load();schedule()},Math.max(1000,nx-Date.now()));
+}
+// after a laptop sleeps, timers are delayed: re-plan when the tab becomes visible again
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule()});
+render();load();schedule();
 }
 </script>
 </body></html>
