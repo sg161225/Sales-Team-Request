@@ -30,7 +30,7 @@ td{border-bottom:1px solid var(--rule);padding:9px 8px;vertical-align:top}
 tr.r{cursor:pointer}tr.r:hover td{background:var(--hover)}
 .id{font-weight:700;white-space:nowrap}
 .st{display:inline-block;font-size:13px;font-weight:700;padding:2px 8px;border:1.5px solid currentColor;border-radius:2px;white-space:nowrap}
-.s0{color:var(--brick)}.s1{color:var(--amb)}.s2{color:var(--ok)}
+.s0{color:var(--brick)}.s1{color:var(--amb)}.s2{color:var(--ok)}.s3{color:#777}
 .warn{color:var(--brick);font-size:13px}.empty{padding:28px 8px;text-align:center;color:var(--mute)}
 .msg{min-height:22px;font-size:14px;margin-top:8px}
 .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
@@ -83,7 +83,7 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
       <h2>All requests</h2>
       <div class="tools">
         <input id="q" type="search" placeholder="Search subscription or contact" aria-label="Search">
-        <select id="fs" aria-label="Filter by status"><option value="">All statuses</option><option>Open</option><option>WIP</option><option>Closed</option></select>
+        <select id="fs" aria-label="Filter by status"><option value="">All statuses</option><option>Open</option><option>WIP</option><option>Closed</option><option>Rejected</option></select>
         <select id="fc" aria-label="Filter by center"><option value="">All centers</option><option>GTL - CSPS</option><option>GTL - Non CSPS</option><option>Ocube</option><option>All-Set</option></select>
       </div>
       <div id="state" class="small mute" style="margin-bottom:6px">Loading requests...</div><div id="nextSync" class="small mute" style="margin-bottom:6px"></div>
@@ -117,7 +117,7 @@ const API='https://script.google.com/macros/s/AKfycbwiLsZ84c_SqCcONGAitEH7Jah18U
 /* ======================================================== */
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const STS=['Open','WIP','Closed'];
+const STS=['Open','WIP','Closed','Rejected'];
 const ls={get:k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}},set:(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}}};
 const clean=v=>String(v??'').replace(/[\t\r\n]+/g,' ').trim();
 const normSub=v=>clean(v).toUpperCase();
@@ -147,7 +147,7 @@ function counts(){
   const late=rows.filter(r=>r.status==='Open'&&Date.now()-parseT(r.raisedAt)>864e5).length;
   const done=rows.filter(r=>r.status==='Closed'&&parseT(r.resolvedAt)&&parseT(r.raisedAt));
   const avg=done.length?dur(done.reduce((a,r)=>a+parseT(r.resolvedAt)-parseT(r.raisedAt),0)/done.length):'—';
-  $('counts').innerHTML=[['Open',c('Open'),1],['WIP',c('WIP')],['Closed',c('Closed')],['Open over 24 h',late,1],['Avg resolution',avg]]
+  $('counts').innerHTML=[['Open',c('Open'),1],['WIP',c('WIP')],['Closed',c('Closed')],['Rejected',c('Rejected')],['Open over 24 h',late,1],['Avg resolution',avg]]
     .map(([l,n,h])=>`<div class="${h&&n?'hot':''}"><b>${esc(n)}</b><span class="small mute">${l}</span></div>`).join('');
 }
 /* Only a time the sales person typed counts as a preferred time; a date alone means "any time that day". */
@@ -179,9 +179,11 @@ function activityHtml(r){
     if(sts.length){const from=sts[0].old,to=sts[sts.length-1].val;if(to&&from!==to)out.push('Status: '+(from?esc(from)+' → ':'')+'<b>'+esc(to)+'</b>')}
     const call=last(/^Call attempt/);
     if(call&&call.val)out.push('Call attempted at '+esc(day(call.val)===day(g.at)?hhmm(call.val):call.val));
+    const rej=last(/^Rejected/);
+    if(rej){head='Rejected';out.push('Out of CLM scope · see remark')}
     const res=last(/^Resolved/);
     if(res){head='Closed';out.push('Resolved · '+esc(String(res.val).replace(/^Took/,'took')))}
-    if(has(/^Resolution cleared/)){head='Re-opened';out.push('Moved back from Closed')}
+    if(has(/^Resolution cleared/)){head='Re-opened';out.push('Moved back from Closed / Rejected')}
     if(!out.length)return '';
     return `<li><b>${head}</b> <span class="small mute">· ${esc(g.at)}${g.by?' · '+esc(g.by):''}</span><br>${out.join('<br>')}</li>`;
   }).join('')||'<li class="mute">No activity yet.</li>';
@@ -192,6 +194,7 @@ const pubBy=(b,act,agent)=>{b=String(b||'');if(!/@|^Unknown editor|^Backfilled/.
 function cbInfo(r){
   const pref=hasTime(r.when)?parseT(r.when):0,att=parseT(r.attempt),now=Date.now();
   if(att){if(pref&&att-pref>5*60000)return{cls:'warn',txt:'Late by '+dur(att-pref)};return{cls:'okc',txt:pref?'On time':'Attempted'}}
+  if(r.status==='Rejected')return{cls:'mute',txt:'Rejected · no call needed'};
   if(r.status==='Closed')return{cls:'mute',txt:'Attempt time not entered'};
   if(pref&&now>pref)return{cls:'warn',txt:'Not attempted · overdue '+dur(now-pref)};
   const day=!hasTime(r.when)&&/^(\d{4})-(\d{2})-(\d{2})$/.exec(r.when||'');
@@ -204,7 +207,7 @@ function render(){
   counts();
   const q=$('q').value.trim().toLowerCase(),fs=$('fs').value,fc=$('fc').value;
   const list=rows.filter(r=>(!fs||r.status===fs)&&(!fc||r.center===fc)&&(!q||[r.subId,r.contact].join(' ').toLowerCase().includes(q)));
-  $('tb').innerHTML=list.length?list.map((r,i)=>`<tr class="r" tabindex="0" data-s="${esc(r.subId)}"><td class="id">${esc(r.subId)}${r.priority&&r.priority!=='Normal'?`<div class="warn">${esc(r.priority)}</div>`:''}</td><td>${esc(r.contact)}<div class="small mute">${esc(r.phone)}</div>${r.product?`<div class="small mute">${esc(r.product)}</div>`:''}</td><td style="white-space:nowrap">${esc(r.raisedAt)}<div class="small mute">${esc(r.raisedBy)}</div></td><td>${cbCell(r)}</td><td><span class="st s${STS.indexOf(r.status)}">${esc(r.status||'Open')}</span><div class="small mute">${r.status==='Closed'?(r.resolvedAt?'Resolved '+esc(r.resolvedAt)+'<br>Took '+esc(tookOf(r)):''):'Open for '+esc(dur(Date.now()-parseT(r.raisedAt)))}</div></td><td>${r.remarks?`<div class="rm">${esc(r.remarks)}</div><div class="small mute">Updated ${esc(r.updatedAt)}${r.agent?' · '+esc(r.agent):''}${(n=>n>1?` · ${n} remark updates`:'')((r.trail||[]).filter(t=>t.act==='Remarks updated').length)}</div>`:'<span class="warn">No remarks yet</span>'}</td></tr>`).join('')
+  $('tb').innerHTML=list.length?list.map((r,i)=>`<tr class="r" tabindex="0" data-s="${esc(r.subId)}"><td class="id">${esc(r.subId)}${r.priority&&r.priority!=='Normal'?`<div class="warn">${esc(r.priority)}</div>`:''}</td><td>${esc(r.contact)}<div class="small mute">${esc(r.phone)}</div>${r.product?`<div class="small mute">${esc(r.product)}</div>`:''}</td><td style="white-space:nowrap">${esc(r.raisedAt)}<div class="small mute">${esc(r.raisedBy)}</div></td><td>${cbCell(r)}</td><td><span class="st s${STS.indexOf(r.status)}">${esc(r.status||'Open')}</span><div class="small mute">${r.status==='Rejected'?(r.resolvedAt?'Rejected '+esc(r.resolvedAt)+'<br>Out of CLM scope':'Out of CLM scope'):r.status==='Closed'?(r.resolvedAt?'Resolved '+esc(r.resolvedAt)+'<br>Took '+esc(tookOf(r)):''):'Open for '+esc(dur(Date.now()-parseT(r.raisedAt)))}</div></td><td>${r.remarks?`<div class="rm">${esc(r.remarks)}</div><div class="small mute">Updated ${esc(r.updatedAt)}${r.agent?' · '+esc(r.agent):''}${(n=>n>1?` · ${n} remark updates`:'')((r.trail||[]).filter(t=>t.act==='Remarks updated').length)}</div>`:'<span class="warn">No remarks yet</span>'}</td></tr>`).join('')
     :`<tr><td colspan="6" class="empty">${rows.length?'No request matches this search.':'No requests yet. Raise the first one with the form.'}</td></tr>`;
   for(const td of document.querySelectorAll('.stack td')){let i=0,p=td;while(p=p.previousElementSibling)i++;td.dataset.l=['Subscription','Contact','Raised on','Callback','Status','Remarks'][i]||''}
 }
@@ -220,7 +223,7 @@ function fillDlg(){
   $('dcb').innerHTML=kv([['Preferred time (sales)',prefText(r.when)],['Call attempted (CLM)',r.attempt||'Not yet'],['Timing',ci.txt]]);
   const tr=(r.trail||[]).slice().reverse();
   $('dtrail').innerHTML=activityHtml(r);
-  $('dsup').innerHTML=kv([['Status',r.status||'Open'],['Support agent',r.agent||'—'],['Remarks',r.remarks||'Not written yet'],['Last updated',r.updatedAt||'—'],['Resolved on',r.status==='Closed'?r.resolvedAt||'Not recorded':'Not yet'],['Resolution time',r.status==='Closed'?tookOf(r)||'—':'Open for '+dur(Date.now()-parseT(r.raisedAt))]]);
+  $('dsup').innerHTML=kv([['Status',r.status||'Open'],['Support agent',r.agent||'—'],['Remarks',r.remarks||'Not written yet'],['Last updated',r.updatedAt||'—'],[r.status==='Rejected'?'Rejected on':'Resolved on',/^(Closed|Rejected)$/.test(r.status)?r.resolvedAt||'Not recorded':'Not yet'],[r.status==='Rejected'?'Time to reject':'Resolution time',/^(Closed|Rejected)$/.test(r.status)?tookOf(r)||'—':'Open for '+dur(Date.now()-parseT(r.raisedAt))]]);
   $('dadmin').hidden=!adminKey;armed=false;$('ddel').textContent='Delete request';$('dno').hidden=true;$('dmsg').textContent='';$('ddel').disabled=false;
 }
 
@@ -256,7 +259,7 @@ $('subId').oninput=()=>{
   const v=normSub($('subId').value),m=subMsg(v);
   if(m){$('subHint').textContent=m;return}
   const r=rows.find(x=>normSub(x.subId)===v);
-  $('subHint').textContent=!r||!v?'':r.status==='Closed'?'':`Already ${r.status||'Open'}: raised ${r.raisedAt} by ${r.raisedBy}.`;
+  $('subHint').textContent=!r||!v?'':/^(Closed|Rejected)$/.test(r.status)?'':`Already ${r.status||'Open'}: raised ${r.raisedAt} by ${r.raisedBy}.`;
 };
 $('f').onsubmit=async e=>{
   e.preventDefault();
