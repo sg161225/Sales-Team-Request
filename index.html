@@ -83,7 +83,7 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
       <h2>All requests</h2>
       <div class="tools">
         <input id="q" type="search" placeholder="Search subscription or contact" aria-label="Search">
-        <select id="fs" aria-label="Filter by status"><option value="">All statuses</option><option>Open</option><option>WIP</option><option>Closed</option><option>Rejected</option></select>
+        <select id="fs" aria-label="Filter by status"><option value="">All statuses</option><option>Open</option><option>WIP</option><option>Closed</option><option>Rejected</option><option value="late">Pending over 5 working h</option></select>
         <select id="fc" aria-label="Filter by center"><option value="">All centers</option><option>GTL - CSPS</option><option>GTL - Non CSPS</option><option>Ocube</option><option>All-Set</option></select>
       </div>
       <div id="state" class="small mute" style="margin-bottom:6px">Loading requests...</div><div id="nextSync" class="small mute" style="margin-bottom:6px"></div>
@@ -143,14 +143,16 @@ async function load(){
 }
 
 /* ---------- list ---------- */
+/* Pending = Open or WIP, waiting more than 5 working hours (Mon-Sat, 10 AM-7 PM) since it was raised */
+const LATE_H=5,pendMs=r=>/^(Open|WIP)$/.test(r.status||'Open')&&parseT(r.raisedAt)?workMs(+parseT(r.raisedAt),Date.now()):0,isLate=r=>pendMs(r)>LATE_H*36e5;
 function counts(){
   const fc=$('fc').value,rows=fc?ALL().filter(r=>r.center===fc):ALL();
   const c=s=>rows.filter(r=>r.status===s).length;
-  const late=rows.filter(r=>r.status==='Open'&&Date.now()-parseT(r.raisedAt)>864e5).length;
+  const late=rows.filter(isLate).length;
   const done=rows.filter(r=>r.status==='Closed'&&parseT(r.resolvedAt)&&parseT(r.raisedAt));
   const avg=done.length?dur(done.reduce((a,r)=>a+workMs(+parseT(r.raisedAt),+parseT(r.resolvedAt)),0)/done.length):'—';
-  $('counts').innerHTML=[['Open',c('Open'),1],['WIP',c('WIP')],['Closed',c('Closed')],['Rejected',c('Rejected')],['Open over 24 h',late,1],['Avg resolution',avg]]
-    .map(([l,n,h])=>`<div class="${h&&n?'hot':''}"><b>${esc(n)}</b><span class="small mute">${l}</span></div>`).join('');
+  $('counts').innerHTML=[['Open',c('Open'),1],['WIP',c('WIP')],['Closed',c('Closed')],['Rejected',c('Rejected')],['Pending over '+LATE_H+' working h',late,1,1],['Avg resolution',avg]]
+    .map(([l,n,h,k])=>`<div class="${h&&n?'hot':''}"${k?` id="lateTile" role="button" tabindex="0" aria-pressed="${$('fs').value==='late'}" title="Show these requests" style="cursor:pointer;text-decoration:underline;text-underline-offset:4px"`:''}><b>${esc(n)}</b><span class="small mute">${l}</span></div>`).join('');
 }
 /* Only a time the sales person typed counts as a preferred time; a date alone means "any time that day". */
 function prefWhen(){
@@ -208,11 +210,14 @@ const tookOf=r=>r.took||(parseT(r.resolvedAt)&&parseT(r.raisedAt)?dur(workMs(+pa
 function render(){
   counts();
   const q=$('q').value.trim().toLowerCase(),fs=$('fs').value,fc=$('fc').value;
-  const list=rows.filter(r=>(!fs||r.status===fs)&&(!fc||r.center===fc)&&(!q||[r.reqId,r.subId,r.contact].join(' ').toLowerCase().includes(q)));
+  const list=rows.filter(r=>(!fs||(fs==='late'?isLate(r):r.status===fs))&&(!fc||r.center===fc)&&(!q||[r.reqId,r.subId,r.contact].join(' ').toLowerCase().includes(q)));
+  if(fs==='late')list.sort((a,b)=>pendMs(b)-pendMs(a));   // longest waiting first
   $('tb').innerHTML=list.length?list.map((r,i)=>`<tr class="r" tabindex="0" data-s="${esc(r.reqId)}"><td class="id">${esc(r.subId)}<div class="small mute">${esc(/^CB-/.test(r.reqId)?r.reqId:'')}${(r.earlier||[]).length?' · raised again':''}</div>${r.priority&&r.priority!=='Normal'?`<div class="warn">${esc(r.priority)}</div>`:''}</td><td>${esc(r.contact)}<div class="small mute">${esc(r.phone)}</div>${r.product?`<div class="small mute">${esc(r.product)}</div>`:''}</td><td style="white-space:nowrap">${esc(r.raisedAt)}<div class="small mute">${esc(r.raisedBy)}</div></td><td>${cbCell(r)}</td><td><span class="st s${STS.indexOf(r.status)}">${esc(r.status||'Open')}</span><div class="small mute">${r.status==='Rejected'?(r.resolvedAt?'Rejected '+esc(r.resolvedAt)+'<br>Out of CLM scope':'Out of CLM scope'):r.status==='Closed'?(r.resolvedAt?'Resolved '+esc(r.resolvedAt)+'<br>Took '+esc(tookOf(r)):''):'Open for '+esc(dur(workMs(+parseT(r.raisedAt),Date.now())))}</div></td><td>${r.remarks?`<div class="rm">${esc(r.remarks)}</div><div class="small mute">Updated ${esc(r.updatedAt)}${r.agent?' · '+esc(r.agent):''}${(n=>n>1?` · ${n} remark updates`:'')((r.trail||[]).filter(t=>t.act==='Remarks updated').length)}</div>`:'<span class="warn">No remarks yet</span>'}</td></tr>`).join('')
     :`<tr><td colspan="6" class="empty">${rows.length?'No request matches this search.':'No requests yet. Raise the first one with the form.'}</td></tr>`;
   for(const td of document.querySelectorAll('.stack td')){let i=0,p=td;while(p=p.previousElementSibling)i++;td.dataset.l=['Subscription','Contact','Raised on','Callback','Status','Remarks'][i]||''}
 }
+const lateTap=e=>{if(!e.target.closest('#lateTile')||(e.type==='keydown'&&e.key!=='Enter'&&e.key!==' '))return;e.preventDefault();$('fs').value=$('fs').value==='late'?'':'late';render();$('fs').scrollIntoView({block:'center'})};
+$('counts').onclick=lateTap;$('counts').onkeydown=lateTap;
 $('q').oninput=render;$('fs').onchange=render;$('fc').onchange=render;
 const pick=e=>{const tr=e.target.closest('tr.r');if(!tr)return;cur=rows.find(x=>x.reqId===tr.dataset.s);if(cur){fillDlg();$('dlg').showModal()}};
 $('tb').onclick=pick;$('tb').onkeydown=e=>{if(e.key==='Enter')pick(e)};
