@@ -40,6 +40,8 @@ tr.r{cursor:pointer}tr.r:focus-visible{outline-offset:-3px}tr.r:hover td{backgro
 .s0{color:var(--brick)}.s1{color:var(--amb)}.s2{color:var(--ok)}.s3{color:#777}
 .warn{color:var(--brick);font-size:13px}.empty{padding:28px 8px;text-align:center;color:var(--mute)}
 .msg{min-height:22px;font-size:14px;margin-top:8px}
+.top-up{border-top:2px solid var(--ink);margin-top:14px;padding-top:12px}.top-up p{font-size:14px}.top-up button{width:100%;margin-top:12px}
+.lnk{min-height:0;padding:0;border:0;background:none;color:var(--ink);font-size:13px;text-decoration:underline}
 .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 dialog{border:1px solid var(--ink);background:var(--panel);color:var(--ink);padding:0;width:min(680px,94vw);max-height:90vh}
 dialog::backdrop{background:rgb(0 0 0/.45)}
@@ -83,6 +85,13 @@ dialog::backdrop{background:rgb(0 0 0/.45)}
       <div class="hp" aria-hidden="true"><label for="website">Website</label><input id="website" tabindex="-1"></div>
       <div class="row" style="margin-top:14px"><button type="submit" id="go" style="width:100%">Raise request</button></div>
       <div class="msg" id="fmsg" role="status"></div>
+      <div class="top-up" id="tu" hidden>
+        <b id="tuH"></b><p class="mute" id="tuP"></p>
+        <label for="tuMsg">Message to CLM *</label><textarea id="tuMsg" maxlength="500"></textarea>
+        <label for="tuBy">Your name *</label><input id="tuBy">
+        <div class="warn" id="tuErr" role="alert"></div>
+        <button type="button" id="tuGo">Send top-up</button>
+      </div>
     </form>
 
     <section class="panel">
@@ -141,7 +150,7 @@ async function api(body){
   if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(API))throw new Error('this page is not connected to the Google Sheet yet. The Apps Script Web app URL (ending in /exec) must be pasted into index.html');
   const r=body?await fetch(API,{method:'POST',body:JSON.stringify(body)}):await fetch(API+'?t='+Date.now());
   if(!r.ok)throw new Error('The server answered '+r.status);
-  const j=await r.json();if(!j.ok)throw new Error(j.error||'Something went wrong');return j;
+  const j=await r.json();if(!j.ok){const e=new Error(j.error||'Something went wrong');e.active=j.active;throw e}return j;
 }
 async function load(){
   try{const j=await api();rows=j.rows||[];$('state').textContent='';render()}
@@ -183,6 +192,7 @@ function activityHtml(r){
     const out=[];let head='Updated';
     const raised=last(/^Request (raised|re-opened)/);
     if(raised){head=/again|re-opened/.test(raised.act)?'Request raised again':'Request raised';out.push(esc(String(raised.val).replace(/^Open · /,'')))}
+    it.filter(t=>/^Top-up/.test(t.act)).forEach(t=>{head='Top-up from sales';out.push(esc(t.val))});
     const ex=last(/^Executive/);
     if(ex){if(!raised)head='Executive assigned';out.push(/removed/.test(ex.act)?'Executive removed':'Assigned to <b>'+esc(ex.val)+'</b>')}
     const rem=last(/^Remarks updated/);
@@ -273,12 +283,37 @@ const whenMsg=w=>{if(!w)return '';if(hasTime(w))return parseT(w)<Date.now()-6000
 const setMin=()=>{$('wdate').min=todayStr()};setMin();
 $('wdate').onchange=$('wtime').onchange=()=>{$('wHint').textContent=whenMsg(prefWhen())};
 $('phone').oninput=()=>{const el=$('phone'),v=el.value.replace(/\D/g,'').slice(0,10);if(el.value!==v)el.value=v;$('phHint').textContent=phoneMsg(v)};
+/* ---------- top-up: chase a request that is still Open / WIP ---------- */
+const TU_MSG='Customer is waiting for the call, please call now.';let tuReq='';
+function showTop(a){
+  tuReq=a.reqId;$('tuH').textContent='Already active: '+a.reqId+' ('+(a.status||'Open')+')';
+  $('tuP').textContent='Raised '+nice(a.raisedAt)+' by '+a.raisedBy+'. Is the customer still waiting? Send a top-up to CLM.';
+  $('tuMsg').value=TU_MSG;$('tuBy').value=clean($('me').value)||$('tuBy').value;$('tuErr').textContent='';$('fmsg').textContent='';
+  $('tuGo').textContent='Send top-up on '+a.reqId;$('tu').hidden=false;$('tu').scrollIntoView({block:'nearest'});$('tuMsg').focus({preventScroll:true});
+}
+const hideTop=()=>{tuReq='';$('tu').hidden=true};
+$('tuMsg').oninput=$('tuBy').oninput=()=>{$('tuErr').textContent=''};
+$('tuBy').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('tuGo').click()}};
+$('tuGo').onclick=async()=>{
+  const message=clean($('tuMsg').value),by=clean($('tuBy').value);
+  const bad=!message?'Write a message for CLM.':!by?'Enter your name.':nameMsg(by,'Your name');
+  if(bad){$('tuErr').textContent=bad;return}
+  $('tuGo').disabled=true;$('tuErr').textContent='';$('fmsg').textContent='Sending the top-up...';
+  try{
+    const j=await api({action:'topup',reqId:tuReq,message,by,website:$('website').value});
+    $('fmsg').textContent='Top-up sent on '+tuReq+'. '+(j.red?'It is now marked red for the CLM team.':'CLM called or updated it less than 2 working hours ago, so it is saved but not marked red.');
+    hideTop();$('f').reset();setMin();['subHint','phHint','cpHint','meHint','wHint'].forEach(x=>$(x).textContent='');load();
+  }catch(err){$('fmsg').textContent='';$('tuErr').textContent='Not sent: '+err.message}
+  $('tuGo').disabled=false;
+};
 $('subId').oninput=()=>{
+  if(!$('tu').hidden)hideTop();
   const v=normSub($('subId').value),m=subMsg(v);
   if(m){$('subHint').textContent=m;return}
   const mine=v?rows.filter(x=>normSub(x.subId)===v):[],open=mine.find(x=>!/^(Closed|Rejected)$/.test(x.status));
   $('subHint').textContent=open?`Already ${open.status||'Open'} as ${open.reqId}: raised ${open.raisedAt} by ${open.raisedBy}.`
     :mine.length?`Earlier request ${mine[0].reqId} was ${mine[0].status}. Submitting creates a new request.`:'';
+  if(open){const b=document.createElement('button');b.type='button';b.className='lnk';b.textContent='Send a top-up';b.onclick=()=>showTop(open);$('subHint').append(' ',b)}
 };
 $('f').onsubmit=async e=>{
   e.preventDefault();
@@ -286,12 +321,12 @@ $('f').onsubmit=async e=>{
   const req={action:'raise',subId,contact:clean($('cperson').value),phone:ph,when:prefWhen(),priority:$('prio').value,issue:$('issue').value.trim(),raisedBy:clean($('me').value),product:$('product').value,center:$('center').value,ip:myIp,website:$('website').value};
   const when=prefWhen(),bad=nameMsg(req.contact,'Contact person')||nameMsg(req.raisedBy,'Your name')||whenMsg(when)||(!subId||subMsg(subId)?subMsg(subId)||'Enter the Subscription ID.':!/^[6-9]\d{9}$/.test(ph)?phoneMsg(ph)||'Enter a 10-digit mobile number.':!req.product?'Please choose a Product.':!req.center?'Please choose a Center Name.':!req.contact||!req.issue||!req.raisedBy?'Please fill in every field marked *.':'');
   if(bad){$('fmsg').textContent='Not raised: '+bad;return}
-  $('go').disabled=true;$('fmsg').textContent='Saving to the Google Sheet...';
+  hideTop();$('go').disabled=true;$('fmsg').textContent='Saving to the Google Sheet...';
   try{
     const j=await api(req);
     $('fmsg').textContent=`Raised ${j.reqId||''} for ${subId}${j.again?' (new request; the earlier one stays as it was)':''}. It is in the Google Sheet now.`;
     $('f').reset();setMin();['subHint','phHint','cpHint','meHint','wHint'].forEach(x=>$(x).textContent='');load();
-  }catch(err){$('fmsg').textContent='Not raised: '+err.message}
+  }catch(err){if(err.active)showTop(err.active);else $('fmsg').textContent='Not raised: '+err.message}
   $('go').disabled=false;
 };
 
