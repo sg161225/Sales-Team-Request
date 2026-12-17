@@ -229,7 +229,11 @@ function cbInfo(r){
 const nice=v=>{const m=/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}:\d{2}))?/.exec(v||'');if(!m)return v||'';return +m[3]+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m[2]-1]+(+m[1]===new Date().getFullYear()?'':' '+m[1])+(m[4]?', '+m[4]:'')};
 function cbCell(r){const c=cbInfo(r);return `<div class="cb"><span class="mute">Preferred</span><span class="nw">${esc(!r.when?'Any time':nice(r.when))}</span><span class="mute">Called</span><span class="nw">${esc(nice(r.attempt)||'—')}</span><span class="${c.cls}">${esc(c.txt)}</span></div>`}
 const tookOf=r=>r.took||(parseT(r.resolvedAt)&&parseT(r.raisedAt)?dur(workMs(+parseT(r.raisedAt),+parseT(r.resolvedAt))):'');
-const canTop=r=>!/^(Closed|Rejected)$/.test(r.status)&&/^CB-/.test(r.reqId);
+/* Top-up opens 2 working hours after CLM's last update (never updated = since it was raised) */
+const TOP_H=2,lastUpd=r=>Math.max(0,...[r.raisedAt,r.updatedAt,r.attempt].map(parseT).filter(t=>t<=Date.now()));
+const topFrom=r=>{let left=TOP_H*36e5;const a=lastUpd(r),d=new Date(a);d.setHours(0,0,0,0);for(let i=0;i<30;i++,d.setDate(d.getDate()+1)){if(d.getDay()===0)continue;const s=Math.max(a,new Date(d).setHours(10)),e=new Date(d).setHours(19);if(e<=s)continue;if(e-s>=left)return s+left;left-=e-s}return Infinity};
+const canTop=r=>!/^(Closed|Rejected)$/.test(r.status)&&/^CB-/.test(r.reqId)&&lastUpd(r)>0&&Date.now()>=topFrom(r);
+const topWhen=r=>{const d=new Date(topFrom(r)),z=n=>String(n).padStart(2,'0');return nice(d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())+' '+z(d.getHours())+':'+z(d.getMinutes()))};
 function render(){
   counts();
   const q=$('q').value.trim().toLowerCase(),fs=$('fs').value,fc=$('fc').value;
@@ -323,7 +327,7 @@ $('subId').oninput=()=>{
   const mine=v?rows.filter(x=>normSub(x.subId)===v):[],open=mine.find(x=>!/^(Closed|Rejected)$/.test(x.status));
   $('subHint').textContent=open?`Already ${open.status||'Open'} as ${open.reqId}: raised ${open.raisedAt} by ${open.raisedBy}.`
     :mine.length?`Earlier request ${mine[0].reqId} was ${mine[0].status}. Submitting creates a new request.`:'';
-  if(open){const b=document.createElement('button');b.type='button';b.className='lnk';b.textContent='Send a top-up';b.onclick=()=>showTop(open,true);$('subHint').append(' ',b)}
+  if(open&&canTop(open)){const b=document.createElement('button');b.type='button';b.className='lnk';b.textContent='Send a top-up';b.onclick=()=>showTop(open,true);$('subHint').append(' ',b)}
 };
 $('f').onsubmit=async e=>{
   e.preventDefault();
@@ -336,7 +340,7 @@ $('f').onsubmit=async e=>{
     const j=await api(req);
     $('fmsg').textContent=`Raised ${j.reqId||''} for ${subId}${j.again?' (new request; the earlier one stays as it was)':''}. It is in the Google Sheet now.`;
     $('f').reset();setMin();['subHint','phHint','cpHint','meHint','wHint'].forEach(x=>$(x).textContent='');load();
-  }catch(err){if(err.active)showTop(err.active,true);else $('fmsg').textContent='Not raised: '+err.message}
+  }catch(err){if(err.active){await load();const a=rows.find(x=>x.reqId===err.active.reqId)||err.active;if(canTop(a))showTop(a,true);else $('fmsg').textContent=`Not raised: ${a.reqId} is already ${a.status||'Open'} for this subscription. `+(/^(Closed|Rejected)$/.test(a.status)?'Try again now.':`If the customer is still waiting, you can send a top-up from ${topWhen(a)}.`)}else $('fmsg').textContent='Not raised: '+err.message}
   $('go').disabled=false;
 };
 
